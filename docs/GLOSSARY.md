@@ -171,15 +171,15 @@ registered.
 
 **CRAM QC**:
 Quality-control metrics computed from one CRAM (newly aligned, or a QC-only SG's), kept together in one folder per SG and
-recorded as one `cram_qc` analysis. Its primary file is the CRAM, and every metrics file is a secondary
-file. It's all or nothing: an SG either gets every file registered or no `cram_qc` analysis (a QC-only
-SG's may lack the duplicate metrics, which aren't this run's). It never
+recorded as one `cram_qc` analysis. Its primary file is the CRAM, and every metrics file, and the CRAM's
+somalier fingerprint, is a secondary file. It's all or nothing: an SG either gets every file registered or no
+`cram_qc` analysis (a QC-only SG's may lack the duplicate metrics and fingerprint, which aren't this run's). It never
 holds up the CRAM's own registration, and it's only registered after the CRAM is.
 _Avoid_: align QC, alignment QC, `qc` analysis (a different, dataset-level type)
 
 **CRAM companion**:
 A file that belongs to the CRAM itself and is registered on its `cram` analysis: the index and the somalier
-fingerprint. QC metrics are not companions.
+fingerprint. QC metrics are not companions, though the fingerprint is registered on the `cram_qc` analysis too.
 
 ### Genotyping
 

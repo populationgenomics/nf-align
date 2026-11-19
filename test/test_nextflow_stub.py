@@ -205,12 +205,13 @@ def test_registration_uses_the_published_path_and_the_sgs_project(run, tmp_path)
 def test_cram_qc_is_registered_as_one_analysis_of_the_cram(run, tmp_path):
     result, out, tasks = run('--register', 'true')
     assert result.returncode == 0, result.stdout + result.stderr
-    # the CRAM is the primary file, and every QC file a secondary file
+    # the CRAM is the primary file, and every QC file a secondary file, with the fingerprint beside the CRAM
     for sg_id, ds in [('CPG1', PROJECT), ('CPG4', OTHER)]:
         command = (task_dir(tasks, tmp_path, f'REGISTER_CRAM_QC ({sg_id})') / '.command.out').read_text()
         folder = qc_dir(out, ds, sg_id)
+        cram = cram_dir(out, ds) / f'{sg_id}.cram'
         secondary = ' '.join(f'{key}={folder / name}' for key, name in qc_files(sg_id).items())
-        assert f'--output {cram_dir(out, ds) / f"{sg_id}.cram"} --type cram_qc --secondary {secondary} ' in command
+        assert f'--output {cram} --type cram_qc --secondary {secondary} somalier={cram}.somalier --sgs' in command
         assert f'--project {ds} --' in command
         assert command.rstrip().endswith(f'--sgs {sg_id} --meta sequencing_type=genome ar-guid=local-test')
 
@@ -293,6 +294,17 @@ def test_qc_only_registration_takes_the_duplicate_metrics_its_aligning_run_left(
     folder = qc_dir(out, PROJECT, QC_ONLY)
     secondary = ' '.join(f'{key}={folder / name}' for key, name in qc_tool_files(QC_ONLY).items())
     assert f'--secondary {secondary} markduplicates_metrics={metrics} --sgs' in command
+
+
+def test_qc_only_registration_takes_the_fingerprint_beside_its_cram(run, tmp_path):
+    # not this run's file, so neither a clash nor republished. Without one (the other QC-only tests), there's no key
+    somalier = Path(touch(tmp_path / 'data' / 'existing' / f'{QC_ONLY}.cram.somalier'))
+    result, out, tasks = run('--qc_aligned', 'true', '--register', 'true')
+    assert result.returncode == 0, result.stdout + result.stderr
+    command = (task_dir(tasks, tmp_path, f'REGISTER_CRAM_QC ({QC_ONLY})') / '.command.out').read_text()
+    folder = qc_dir(out, PROJECT, QC_ONLY)
+    secondary = ' '.join(f'{key}={folder / name}' for key, name in qc_tool_files(QC_ONLY).items())
+    assert f'--secondary {secondary} somalier={somalier} --sgs' in command
 
 
 def test_existing_qc_files_of_a_qc_only_sg_fail_the_run(run, tmp_path):

@@ -144,6 +144,14 @@ def existingDuplicateMetrics(meta) {
     found ? [markduplicates_metrics: found] : [:]
 }
 
+// the somalier fingerprint beside an SG's CRAM, a secondary file of its cram_qc analysis as well as its cram
+// analysis: [somalier: uri], or [:]. A new CRAM's is this run's, and always there, as its cram analysis waits for it.
+// A QC-only SG's is only looked for, like its duplicate metrics: a CRAM registered before nf-align fingerprinted has none
+def cramQcSomalier(meta) {
+    def somalier = cramFiles(meta).subMap('somalier')
+    !meta.qcOnly || file(somalier.somalier).exists() ? somalier : [:]
+}
+
 // the .dict of the reference a CRAM was written against: ref_fasta's is its own param, and any other FASTA's
 // (an already-aligned CRAM's) is the <name>.dict beside <name>.fasta, where Picard looks for it. null for a
 // FASTA without a FASTA extension
@@ -332,15 +340,15 @@ workflow {
             params.register_wait_minutes,
         )
 
-        // and one cram_qc analysis per SG: the CRAM again, with every QC file as a secondary file. Only once the
-        // CRAM's own analysis exists, so it never points at an unregistered CRAM. A QC-only SG's is
-        // registered already, and its duplicate metrics are whatever its aligning run left, if anything
+        // and one cram_qc analysis per SG: the CRAM again, with every QC file and the CRAM's fingerprint as secondary
+        // files. Only once the CRAM's own analysis exists, so it never points at an unregistered CRAM. A QC-only SG's
+        // is registered already, and its duplicate metrics and fingerprint are whatever its aligning run left, if anything
         def has_cram_analysis = registered.mix(rows.qc_only.map { meta, _r -> meta })
         REGISTER_CRAM_QC(
             qc.map { meta, _files -> [meta.id, meta] }
                 .join(has_cram_analysis.map { meta -> [meta.id, true] })
                 .map { _id, meta, _registered ->
-                    def files = qcFiles(meta) + (meta.qcOnly ? existingDuplicateMetrics(meta) : [:])
+                    def files = qcFiles(meta) + (meta.qcOnly ? existingDuplicateMetrics(meta) : [:]) + cramQcSomalier(meta)
                     [meta, meta.cram, files, [sequencing_type: params.sequencing_type, 'ar-guid': params.arGuid]]
                 },
             'cram_qc',

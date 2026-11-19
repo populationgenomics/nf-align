@@ -231,7 +231,8 @@ labelled with the analysis dataset. What the label does to billing depends on th
 
 Every newly aligned CRAM is fingerprinted with `somalier extract` at `somalier_sites`, against `ref_fasta`
 (only the FASTA and `.fai` are staged). The `.somalier` is published beside the CRAM and registered as a
-secondary file of the CRAM's own analysis, so a CRAM whose fingerprint failed isn't registered.
+secondary file of the CRAM's own analysis, so a CRAM whose fingerprint failed isn't registered. It's a
+secondary file of the CRAM's `cram_qc` analysis too.
 
 Already-aligned SGs are never fingerprinted (no **gapfill**): their `cram` analysis already exists, and
 `cpg_utils.metamist_registration` can only create analyses, not add a secondary file to one. CRAMs
@@ -275,7 +276,7 @@ are all aligned does only QC.
 ### 7. Registration (`REGISTER_CRAM`, `REGISTER_CRAM_QC`)
 
 Both are the `REGISTER_ANALYSIS` process, included twice, and neither runs with `--register false`. A run
-only registers files it wrote, with one exception: a QC-only SG's duplicate metrics, below. `REGISTER_CRAM`
+only registers files it wrote, with one exception: a QC-only SG's duplicate metrics and fingerprint, below. `REGISTER_CRAM`
 runs once per newly aligned SG, after its CRAM is fingerprinted, in the SG's own Metamist project. Each CRAM
 gets a single `cram` analysis, with its index and fingerprint as secondary files. A CRAM whose fingerprint
 failed isn't registered. The URIs come from `meta`, and the task polls for up to `register_wait_minutes` until the CRAM,
@@ -291,7 +292,8 @@ The fingerprint is found at `outputs.secondary_files.somalier.path` on the CRAM 
 
 `REGISTER_CRAM_QC` runs once an SG's CRAM QC is complete *and* its `cram` analysis is registered (by
 `REGISTER_CRAM`, or already, for a QC-only SG), so a `cram_qc` analysis never points at an unregistered CRAM. The CRAM is its primary file again, and every QC
-file except mosdepth's BED indexes, including the duplicate metrics, is a secondary file:
+file except mosdepth's BED indexes, including the duplicate metrics, is a secondary file, followed by the
+fingerprint beside the CRAM:
 
 ```
 python3 -m cpg_utils.metamist_registration --project <SG's dataset>[-test] --output <cram> --type cram_qc \
@@ -299,7 +301,7 @@ python3 -m cpg_utils.metamist_registration --project <SG's dataset>[-test] --out
         alignment_summary_metrics=... base_distribution_by_cycle_metrics=... insert_size_metrics=... \
         quality_by_cycle_metrics=... quality_yield_metrics=... picard_{wgs,hs}_metrics=... \
         mosdepth_{global_dist,region_dist,summary}=... mosdepth_{regions,quantized}=... \
-        markduplicates_metrics=<dir>/<sg>.markduplicates-metrics \
+        markduplicates_metrics=<dir>/<sg>.markduplicates-metrics somalier=<cram>.somalier \
     --sgs <sg> --meta sequencing_type=<type> ar-guid=<arGuid>
 ```
 
@@ -309,8 +311,9 @@ dataset-level `qc` of cpg-flow's MultiQC reports, and has to exist in Metamist b
 A QC-only SG's `cram_qc` analysis is registered as soon as its QC is done. Its `--output` is the registered
 CRAM, from the sample sheet's `reads`. Its duplicate metrics come from the run that aligned it, and are added
 only if they're in the SG's dataset at `[exome/]cram_qc/<sg>/` (nf-align) or `[exome/]qc/markduplicates_metrics/`
-(cpg-flow). Otherwise the analysis has no `markduplicates_metrics` key, so consumers can't rely on that key;
-the other secondary files are always all present.
+(cpg-flow). Otherwise the analysis has no `markduplicates_metrics` key. Likewise, its fingerprint is added only if
+there's a `<cram>.somalier` beside its CRAM, which a CRAM registered before nf-align fingerprinted lacks. So
+consumers can't rely on either key; the other secondary files are always all present.
 
 The sample sheet builder only counts a `cram_qc` analysis whose primary file is the SG's current CRAM, so a
 realigned CRAM isn't covered by its predecessor's QC, and a QC-only run never leaves two active `cram_qc`
@@ -348,9 +351,9 @@ These follow from the decisions above, and are accepted for now:
 - **QC gapfill is opt-in:** an SG whose QC failed stays without CRAM QC until a `--qc_aligned` run, after
   its leftover QC files are deleted. `--qc_aligned` isn't the default, because every CRAM aligned by
   cpg-flow has QC files but no `cram_qc` analysis, so any cohort run would quietly QC them all.
-- **A QC-only analysis can include a file the run didn't write:** the duplicate metrics, found by path.
-  This bends the rule that a run only registers files it wrote, for a file that's evidence about the CRAM
-  rather than the CRAM itself.
+- **A QC-only analysis can include files the run didn't write:** the duplicate metrics and the fingerprint,
+  found by path. This bends the rule that a run only registers files it wrote, for files that are evidence
+  about the CRAM rather than the CRAM itself.
 - **QC of a pre-nf-align CRAM** needs a `.dict` beside the DRAGEN-masked FASTA. Without one, Picard fails
   and the SG's QC is dropped.
 - **The `cram_qc` analysis type** has to exist in Metamist before a registering run.

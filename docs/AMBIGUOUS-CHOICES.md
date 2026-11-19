@@ -68,8 +68,6 @@ Part B was decided during implementation and **has not been explicitly confirmed
 * **QC runs even when the SG's fingerprint fails.** QC starts from the aligned CRAM, alongside
     `SOMALIER_EXTRACT`. Such an SG is reported at `somalier`, and its published QC files, like its CRAM, are
     clashes for the next run.
-* **`cram_qc` secondary files are ordered as the tools run, then the duplicate metrics.** The order only
-    shows on the command line, and in Metamist if it keeps it.
 * **An aligned row with an empty `cram_qc` is QC'd** with `--qc_aligned`. An empty column and a missing one
     look the same, but the builder always writes the column, and there's no other way to give a sheet.
 * **Param defaults stay in `nextflow.config`; `main.nf` declares only their types.** `conf/base.config`
