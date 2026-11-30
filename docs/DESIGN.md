@@ -54,7 +54,8 @@ Switches and tuning, all with defaults in `nextflow.config`:
 | `realignment_shards`                                                                                                                                          | 0              | bazam shards per CRAM/BAM input; 0 means 6 for genomes and 1 for exomes                                                                 |
 | `dupblaster_extra_args`                                                                                                                                       | `''`           | appended verbatim to the dupblaster command (see Running)                                                                               |
 | `somalier_sites`                                                                                                                                              | hg38 sites VCF | where somalier fingerprints each CRAM                                                                                                   |
-| `verifybamid_container`, `picard_container`, `mosdepth_container`, `{genome,exome}_contam_{ud,bed,mu}`, `genome_coverage_regions`, `exome_evaluation_regions` | cpg-flow's     | CRAM QC's images and references. With `cram_qc` on, the run fails at launch if the images or the sequencing type's references are unset |
+| `coverage_track_bands`                                                                                                                                        | `'0,1,5,10,15,25,40,60,80,100,150,200,300'` | the lower edges of the coverage track's depth bands: numbers ≥ 0, strictly increasing, starting at 0. Checked at launch with `cram_qc` on |
+| `verifybamid_container`, `picard_container`, `mosdepth_container`, `coverage_track_container`, `{genome,exome}_contam_{ud,bed,mu}`, `genome_coverage_regions`, `exome_evaluation_regions` | cpg-flow's, and a kent tools image | CRAM QC's images and references. With `cram_qc` on, the run fails at launch if the images or the sequencing type's references are unset |
 
 There is no `outputDir`: every destination is worked out per SG (see Outputs). The launcher supplies
 `-work-dir` and `google.project`; the config never sets them.
@@ -207,7 +208,7 @@ registration can't drift apart. `main.nf` stays the one place the layout is defi
 | CRAM + index         | `[exome/]cram/<sg>.cram`, plus `.crai`                                                                                                                                                                                                                                                                                                                                   |
 | somalier fingerprint | `[exome/]cram/<sg>.cram.somalier` (cpg-flow's `CramPath.somalier_path`)                                                                                                                                                                                                                                                                                                  |
 | duplicate metrics    | `[exome/]cram_qc/<sg>/<sg>.markduplicates-metrics`, even with `--cram_qc false`                                                                                                                                                                                                                                                                                          |
-| CRAM QC              | `[exome/]cram_qc/<sg>/`: `<sg>.verify-bamid.selfSM`, `<sg>.samtools-stats`, `<sg>.{alignment_summary,base_distribution_by_cycle,insert_size,quality_by_cycle,quality_yield}_metrics`, `<sg>.picard-{wgs,hs}-metrics`, `<sg>.mosdepth.{global.dist,region.dist,summary}.txt`, `<sg>.{regions,quantized}.bed.gz`, and their `.csi`, which are published but not registered |
+| CRAM QC              | `[exome/]cram_qc/<sg>/`: `<sg>.verify-bamid.selfSM`, `<sg>.samtools-stats`, `<sg>.{alignment_summary,base_distribution_by_cycle,insert_size,quality_by_cycle,quality_yield}_metrics`, `<sg>.picard-{wgs,hs}-metrics`, `<sg>.mosdepth.{global.dist,region.dist,summary}.txt`, `<sg>.{regions,quantized}.bed.gz`, and their `.csi`, which are published but not registered, and the coverage track `<sg>.coverage.bw` |
 
 The run records are the sample sheet, `samplesheet.tsv`, published by `BUILD_SAMPLESHEET` to
 `alignment_samplesheets/<arGuid>/` under the analysis dataset's output root. There is no index of the CRAMs a
@@ -242,8 +243,8 @@ registered before nf-align fingerprinted have no fingerprint, and this pipeline 
 
 When `cram_qc` is true (the default), every newly aligned CRAM is QC'd alongside its fingerprint, as
 cpg-flow's `CramQc*` stages did, plus mosdepth
-coverage. There are four tasks, one per image, each staging the CRAM with the FASTA, `.fai` and `.dict` of the reference it was
-written against (`ref_fasta` and `ref_fasta_dict` for a new CRAM):
+coverage and a coverage track made from it. Four tasks read the CRAM, one per image, each staging it with the FASTA, `.fai` and `.dict` of the reference it was
+written against (`ref_fasta` and `ref_fasta_dict` for a new CRAM), and a fifth reads only mosdepth's output:
 
 - `VERIFYBAMID`: VerifyBamID2 against the sequencing type's 1000G contamination resources
   (`<type>_contam_{ud,bed,mu}`), capped at depth 1000 for exomes.
@@ -256,11 +257,33 @@ written against (`ref_fasta` and `ref_fasta_dict` for a new CRAM):
   SG's CRAM that predates nf-align has the same contigs and lengths as `ref_fasta`, but different md5s on its
   alt contigs.
 - `MOSDEPTH`: `mosdepth --no-per-base --fast-mode --by 100 --quantize 0:1:5:20:50:`, for both sequencing
-  types: the depth distribution, mean depth in 100 bp windows, and the genome split into depth bands. Its
+  types: the depth distribution, mean depth in 100 bp windows, and the genome split by quantized depth
+  (per-base ranges 0, 1-4, 5-19, 20-49, 50+, unrelated to the coverage track's depth bands). Its
   own task, as mosdepth reads the CRAM through its index and can't share Picard's decoded stream.
   `--fast-mode` ignores CIGARs and mate overlaps: deletions count as covered, and overlapping mates twice.
+- `COVERAGE_TRACK`: turns mosdepth's 100 bp windows (`regions.bed.gz`) into a bigWig coverage track for
+  viewing in IGV. It's an interpretation of the mosdepth data to make viewing easier, not a replacement for
+  it. It stages only `regions.bed.gz` and the `.fai` of the CRAM's own reference, never the CRAM.
+  - Only chr1–22, chrX, chrY and chrM are kept. The list is fixed in code (GRCh38 only), and their sizes come
+    from the `.fai`.
+  - Each window is classed by its mean depth into a depth band, `[edge, next edge)`, from
+    `coverage_track_bands`; the top band has no upper edge. Adjacent windows in the same band on the same
+    chromosome merge into one segment, whose value is the length-weighted mean of its windows' depths, to 2
+    decimals. There's no hysteresis, so depth sitting on a band edge gives many short segments.
+  - The default edges, `0,1,5,10,15,25,40,60,80,100,150,200,300`, are one list for both sequencing types.
+    A 30× genome rarely reaches the edges above 100, which keep variation within exome targets visible.
+  - The merge is `bin/merge_depth_bands.awk`. Its output is sorted with `LC_ALL=C sort -k1,1 -k2,2n`,
+    because `bedGraphToBigWig` needs case-sensitive chromosome order and mosdepth writes reference order,
+    and then converted with `bedGraphToBigWig`. A bigWig holds its own index and zoom levels, so there's no
+    index file to publish. The kent tools image (`coverage_track_container`) needs `bedGraphToBigWig`,
+    `sort`, `awk` and `zcat`.
+  - A bigWig, rather than a BED, bedGraph or WIG, is what IGV reads well. It's indexed, so IGV fetches only
+    the region in view, streaming from `gs://`. Its zoom levels draw whole-genome and whole-chromosome views
+    without reading every window. A text track has neither: IGV reads it into memory in full, or at best
+    through a tabix index with no zoomed-out view. WIG's `fixedStep` can't hold merged segments, which leaves
+    WIG as a bedGraph in another syntax.
 
-An SG comes out of `CRAM_QC` only if all four succeeded, so CRAM QC is all or nothing. A QC failure never
+An SG comes out of `CRAM_QC` only if all five succeeded, so CRAM QC is all or nothing. A QC failure never
 touches the CRAM's own registration. All of an SG's metrics, including the duplicate metrics from
 alignment, go in one folder, `[exome/]cram_qc/<sg>/`, rather than cpg-flow's per-tool `qc/<tool>/` folders.
 The file names inside it are cpg-flow's, so MultiQC's filename patterns still match, but path-based
@@ -270,7 +293,7 @@ new folder.
 Already-aligned SGs aren't QC'd unless `--qc_aligned true` is set. Then each one whose sample sheet row has an
 empty `cram_qc` is a **QC-only SG**: its registered CRAM goes through `CRAM_QC` against the reference it was
 written with (its row's `reads_ref`, with the `<name>.dict` beside the FASTA), and nothing else
-runs for it. Only the four tools' files are published, and the pre-flight check covers them. A run whose SGs
+runs for it. Only the QC tasks' files are published, and the pre-flight check covers them. A run whose SGs
 are all aligned does only QC.
 
 ### 7. Registration (`REGISTER_CRAM`, `REGISTER_CRAM_QC`)
@@ -301,6 +324,7 @@ python3 -m cpg_utils.metamist_registration --project <SG's dataset>[-test] --out
         alignment_summary_metrics=... base_distribution_by_cycle_metrics=... insert_size_metrics=... \
         quality_by_cycle_metrics=... quality_yield_metrics=... picard_{wgs,hs}_metrics=... \
         mosdepth_{global_dist,region_dist,summary}=... mosdepth_{regions,quantized}=... \
+        coverage_track=<dir>/<sg>.coverage.bw \
         markduplicates_metrics=<dir>/<sg>.markduplicates-metrics somalier=<cram>.somalier \
     --sgs <sg> --meta sequencing_type=<type> ar-guid=<arGuid>
 ```
@@ -314,6 +338,9 @@ only if they're in the SG's dataset at `[exome/]cram_qc/<sg>/` (nf-align) or `[e
 (cpg-flow). Otherwise the analysis has no `markduplicates_metrics` key. Likewise, its fingerprint is added only if
 there's a `<cram>.somalier` beside its CRAM, which a CRAM registered before nf-align fingerprinted lacks. So
 consumers can't rely on either key; the other secondary files are always all present.
+
+`cram_qc` analyses registered before the coverage track existed have no `coverage_track` key, and no run adds
+one: there is no backfill.
 
 The sample sheet builder only counts a `cram_qc` analysis whose primary file is the SG's current CRAM, so a
 realigned CRAM isn't covered by its predecessor's QC, and a QC-only run never leaves two active `cram_qc`
@@ -372,6 +399,7 @@ These follow from the decisions above, and are accepted for now:
 | `SAMTOOLS_STATS`                                         | 4                                       | 4 GB × attempt  | 100 / 20 GB            | `e2-standard-4`, `e2-standard-4`, `e2-standard-8`  |
 | `PICARD_METRICS` (two JVMs, 40% heap each)               | 4                                       | 12 GB × attempt | 100 / 20 GB            | `n2-standard-4`, `n2-highmem-4`, `n2-highmem-8`    |
 | `MOSDEPTH` (3 decompression threads)                     | 4                                       | 4 GB × attempt  | 100 / 20 GB            | `e2-standard-4`, `e2-standard-4`, `e2-standard-8`  |
+| `COVERAGE_TRACK`                                         | 1                                       | 4 GB × attempt  | default                | `e2-standard-2`, `e2-standard-2`, `e2-standard-4`  |
 | `BUILD_SAMPLESHEET`, `REGISTER_CRAM`, `REGISTER_CRAM_QC` | 1                                       | 4 / 2 GB        | default                | `e2-standard-2`                                    |
 | `PREFLIGHT`                                              | native `exec:`, in the Nextflow process |                 |                        |                                                    |
 
@@ -392,13 +420,14 @@ nextflow_schema.json          launch-form schema (main.nf does its own validatio
 conf/base.config              containers, resources, error strategy, per-SG resource labels, publishDir
 subworkflows/local/align/     ALIGN
 subworkflows/local/cram_qc/   CRAM_QC
-modules/local/<process>/      build_samplesheet, preflight, sort_index, align_to_cram, align_shard, merge_to_cram, somalier_extract, verifybamid, samtools_stats, picard_metrics, mosdepth, register_analysis
+modules/local/<process>/      build_samplesheet, preflight, sort_index, align_to_cram, align_shard, merge_to_cram, somalier_extract, verifybamid, samtools_stats, picard_metrics, mosdepth, coverage_track, register_analysis
 bin/build_samplesheet.py      cohorts or SG IDs, from any datasets -> sample sheet (needs only `metamist`)
 bin/align_stream.sh           per-kind input -> bwa-mem3 BAM stream
 bin/dedup_to_cram.sh          dupblaster -> sort -> CRAM 3.0 + metrics
 bin/threads.sh                CPU split between the tools in a pipe
 bin/check_alignments.sh       quickcheck + at least one record
-test/                         pytest: sample sheet unit tests, stub runs of main.nf
+bin/merge_depth_bands.awk     mosdepth 100 bp windows -> coverage track bedGraph, merged by depth band
+test/                         pytest: sample sheet and depth-band merge unit tests, stub runs of main.nf
 ```
 
 ## Running

@@ -143,3 +143,9 @@ documentation.
     stored as BED, with no header, and `PICARD_METRICS` makes the interval list from the CRAM's own `.dict`
     for both sequencing types, so neither metric can see a mismatched header. Every reference a CRAM is QC'd
     against needs a `.dict` beside it.
+* **The kent tools image isn't versioned.** UCSC publishes `bedGraphToBigWig` without release versions, so
+    the image is tagged by build date, and a rebuild may pull a different binary. Pin the tag in
+    `coverage_track_container`, and check a rebuilt image's output before moving to it.
+* **IGV shows the track's segment means, not per-window depth.** A dip that stays within one depth band
+    (e.g. 39× to 26×, both in [25,40)) is averaged into its segment and can't be seen. The raw windows in
+    `regions.bed.gz` still have it.

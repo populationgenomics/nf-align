@@ -177,6 +177,18 @@ somalier fingerprint, is a secondary file. It's all or nothing: an SG either get
 holds up the CRAM's own registration, and it's only registered after the CRAM is.
 _Avoid_: align QC, alignment QC, `qc` analysis (a different, dataset-level type)
 
+**Coverage track**:
+One SG's depth over the GRCh38 primary chromosomes (chr1–22, chrX, chrY, chrM), for viewing in a genome
+browser. It's built from the depth windows in the SG's CRAM QC. Adjacent windows are merged where their
+depths fall in the same depth band, and a merged stretch shows its mean depth. It's an interpretation of
+the depth windows, made for viewing, not a replacement for them. It's part of the SG's CRAM QC.
+_Avoid_: depth file, wig (the per-window depths are a depth file too)
+
+**Depth band**:
+One of the depth ranges that a coverage track's windows are grouped by, from its lower edge up to the next
+band's. Every SG in a run uses the same bands, and the top band has no upper edge.
+_Avoid_: bin, quantized depth (mosdepth's own per-base depth ranges, a different thing)
+
 **CRAM companion**:
 A file that belongs to the CRAM itself and is registered on its `cram` analysis: the index and the somalier
 fingerprint. QC metrics are not companions, though the fingerprint is registered on the `cram_qc` analysis too.
