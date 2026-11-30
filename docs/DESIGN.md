@@ -464,7 +464,7 @@ verbatim to the dupblaster command, so quote it as you would for bash:
 
 **Done**, and stub-tested: everything described above. That is the multi-dataset design, fingerprinting with one `cram` analysis per CRAM, CRAM QC, `--qc_aligned`, the
 cached pre-flight check, dropping the failure report and removing `--samplesheet` and `crams.csv`.
-`nextflow lint` is clean, and the 61 tests pass. The stub runs span two datasets and cover every input kind,
+`nextflow lint` is clean, and the 77 tests pass. The stub runs span two datasets and cover every input kind,
 the exome layout,
 registration paths and projects (including `accessLevel test`), injected failures, the run-records and
 pre-flight clashes, `-resume` (after success, after dropped SGs, and after a failed pre-flight check, each

@@ -73,8 +73,10 @@ Part B was decided during implementation and **has not been explicitly confirmed
     An OOM retries on `n2-highmem-4` with 24 GB. `VERIFYBAMID` is given 12 GB on the same machine types, for
     the same reason.
 * **CRAM QC validates its own params.** With `cram_qc` on, the run fails at launch if
-    `verifybamid_container`, `picard_container`, `mosdepth_container`, `coverage_track_container`, `ref_fasta_dict`, or any of the run's sequencing type's
-    contamination resources and interval list are unset. Until now `ref_fasta_dict` wasn't checked at all.
+    `verifybamid_container`, `picard_container`, `mosdepth_container`, `coverage_track_container`,
+    `coverage_track_bands`, `ref_fasta_dict`, or any of the run's sequencing type's contamination resources and
+    interval list are unset, or if `coverage_track_bands` isn't a valid list of edges. Until now `ref_fasta_dict`
+    wasn't checked at all.
 * **QC runs even when the SG's fingerprint fails.** QC starts from the aligned CRAM, alongside
     `SOMALIER_EXTRACT`. Such an SG is reported at `somalier`, and its published QC files, like its CRAM, are
     clashes for the next run.
