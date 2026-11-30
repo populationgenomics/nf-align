@@ -43,6 +43,7 @@ def qc_files(sg_id: str, coverage: str = 'wgs') -> dict[str, str]:
         **{m: f'{sg_id}.{m}' for m in METRICS},
         f'picard_{coverage}_metrics': f'{sg_id}.picard-{coverage}-metrics',
         **{key: f'{sg_id}.{suffix}' for key, suffix in MOSDEPTH.items()},
+        'coverage_track': f'{sg_id}.coverage.bw',
         'markduplicates_metrics': f'{sg_id}.markduplicates-metrics',
     }
 
@@ -63,7 +64,11 @@ MOSDEPTH = {
 }
 # published beside mosdepth's BEDs, but not registered
 MOSDEPTH_INDEXES = ['regions.bed.gz.csi', 'quantized.bed.gz.csi']
-QC_PROCESSES = ['VERIFYBAMID', 'SAMTOOLS_STATS', 'PICARD_METRICS', 'MOSDEPTH']
+# the QC processes that read the CRAM, each staging it with its reference; COVERAGE_TRACK reads mosdepth's windows
+CRAM_READERS = ['VERIFYBAMID', 'SAMTOOLS_STATS', 'PICARD_METRICS', 'MOSDEPTH']
+QC_PROCESSES = [*CRAM_READERS, 'COVERAGE_TRACK']
+DEFAULT_BANDS = '0,1,5,10,15,25,40,60,80,100,150,200,300'
+BANDS_MESSAGE = '--coverage_track_bands must be numbers >= 0, comma-separated, strictly increasing and starting at 0'
 
 
 def published(sg_id: str, files: dict[str, str]) -> set[str]:
@@ -219,9 +224,17 @@ def test_cram_qc_is_registered_as_one_analysis_of_the_cram(run, tmp_path):
 def test_cram_qc_reads_the_alignment_reference_and_the_sequencing_types_resources(run, tmp_path):
     result, _out, tasks = run(sequencing_type='exome')
     assert result.returncode == 0, result.stdout + result.stderr
-    for process in QC_PROCESSES:
+    for process in CRAM_READERS:
         staged = task_dir(tasks, tmp_path, f'CRAM_QC:{process} (CPG3)') / 'ref'
         assert {p.name for p in staged.iterdir()} == {'ref.fasta', 'ref.fasta.fai', 'ref.dict'}
+    # the coverage track reads mosdepth's windows and the reference's .fai, never the CRAM
+    track = task_dir(tasks, tmp_path, 'CRAM_QC:COVERAGE_TRACK (CPG3)')
+    assert {p.name for p in track.iterdir() if not p.name.startswith('.')} == {
+        'CPG3.regions.bed.gz',
+        'ref',
+        'CPG3.coverage.bw',
+    }
+    assert [p.name for p in (track / 'ref').iterdir()] == ['ref.fasta.fai']
     verify = task_dir(tasks, tmp_path, 'CRAM_QC:VERIFYBAMID (CPG3)')
     assert {'exome_contam_ud', 'exome_contam_bed', 'exome_contam_mu'} <= {p.name for p in verify.iterdir()}
     picard = task_dir(tasks, tmp_path, 'CRAM_QC:PICARD_METRICS (CPG3)') / 'intervals'
@@ -236,6 +249,35 @@ def test_cram_qc_can_be_turned_off(run):
     assert task_names(tasks, 'REGISTER_CRAM') == NEW
     # the duplicate metrics come from alignment, so they're still published, alone in the QC folder
     assert [p.name for p in qc_dir(out, PROJECT, 'CPG1').iterdir()] == ['CPG1.markduplicates-metrics']
+
+
+def test_the_coverage_track_uses_the_given_depth_bands(run, tmp_path):
+    result, _out, tasks = run()
+    assert result.returncode == 0, result.stdout + result.stderr
+    # the stub echoes the bands it was given
+    stub = (task_dir(tasks, tmp_path, 'CRAM_QC:COVERAGE_TRACK (CPG1)') / '.command.out').read_text()
+    assert stub.strip() == f'bands={DEFAULT_BANDS}'
+
+    # spaces after the commas are dropped
+    result, _out, tasks = run('-resume', '--coverage_track_bands', '0, 10, 20.5')
+    assert result.returncode == 0, result.stdout + result.stderr
+    stub = (task_dir(tasks, tmp_path, 'CRAM_QC:COVERAGE_TRACK (CPG1)') / '.command.out').read_text()
+    assert stub.strip() == 'bands=0,10,20.5'
+
+
+def test_a_failed_coverage_track_fails_the_sgs_cram_qc(run, tmp_path):
+    inject = tmp_path / 'fail.config'
+    inject.write_text(
+        "process { withName: 'COVERAGE_TRACK' { beforeScript = { meta.id == 'CPG1' ? 'exit 1' : 'true' } } }\n",
+    )
+    result, out, tasks = run('-c', str(inject), '--register', 'true')
+    assert result.returncode == 0, result.stdout + result.stderr
+    # CRAM QC is all or nothing: the other QC files are published, but there's no cram_qc analysis. The CRAM's own
+    # registration doesn't wait on QC
+    assert task_names(tasks, 'REGISTER_CRAM') == NEW
+    assert task_names(tasks, 'REGISTER_CRAM_QC') == NEW - {'CPG1'}
+    assert (qc_dir(out, PROJECT, 'CPG1') / 'CPG1.regions.bed.gz').exists()
+    assert not (qc_dir(out, PROJECT, 'CPG1') / 'CPG1.coverage.bw').exists()
 
 
 def qc_tool_files(sg_id: str, coverage: str = 'wgs') -> dict[str, str]:
@@ -259,9 +301,11 @@ def test_aligned_sgs_without_cram_qc_are_qcd_without_realigning(run, tmp_path):
         assert not {name.split(':')[0] for name in task_names(tasks, process)} & {QC_ONLY, 'CPG5'}
 
     # QC'd against the reference its CRAM was written with, which its analysis doesn't record
-    for process in QC_PROCESSES:
+    for process in CRAM_READERS:
         staged = task_dir(tasks, tmp_path, f'CRAM_QC:{process} ({QC_ONLY})') / 'ref'
         assert {p.name for p in staged.iterdir()} == {'masked.fasta', 'masked.fasta.fai', 'masked.dict'}
+    staged = task_dir(tasks, tmp_path, f'CRAM_QC:COVERAGE_TRACK ({QC_ONLY})') / 'ref'
+    assert [p.name for p in staged.iterdir()] == ['masked.fasta.fai']
 
     # only its QC tools' files are published; its CRAM is the registered one, and there are no duplicate metrics
     assert {p.name for p in qc_dir(out, PROJECT, QC_ONLY).iterdir()} == published(QC_ONLY, qc_tool_files(QC_ONLY))
@@ -424,14 +468,15 @@ def test_existing_outputs_fail_the_run_before_any_alignment(run):
     assert result.returncode != 0
     # log.warn/log.error go to stderr, or to stdout when nextflow detects an AI agent (e.g. CLAUDECODE is set)
     console = result.stdout + result.stderr
-    # 5 SGs x 19 outputs (2 of them unregistered BED indexes), less the deleted CRAM: a published but unregistered
+    # 5 SGs x 20 outputs (2 of them unregistered BED indexes), less the deleted CRAM: a published but unregistered
     # CRAM is a clash, never registered
-    assert '94 output(s) already exist' in console
+    assert '99 output(s) already exist' in console
     assert f'{cram_dir(out, OTHER)}/CPG4.cram.crai' in console
     assert f'{cram_dir(out, PROJECT)}/CPG1.cram' in console
     assert f'{cram_dir(out, PROJECT)}/CPG1.cram.somalier' in console
     assert f'{qc_dir(out, PROJECT, "CPG1")}/CPG1.markduplicates-metrics' in console
     assert f'{qc_dir(out, PROJECT, "CPG1")}/CPG1.verify-bamid.selfSM' in console
+    assert f'{qc_dir(out, PROJECT, "CPG1")}/CPG1.coverage.bw' in console
     assert 'CPG9' not in console
     assert not completed(tasks)
 
@@ -498,6 +543,13 @@ def test_exactly_one_of_cohorts_or_sgids_is_needed(run, inputs):
         (('--cram_qc', 'maybe'), 'Parameter `cram_qc` with type Boolean cannot be assigned to maybe'),
         (('--qc_aligned', 'maybe'), 'Parameter `qc_aligned` with type Boolean cannot be assigned to maybe'),
         (('--qc_aligned', 'true', '--cram_qc', 'false'), "--qc_aligned needs CRAM QC, so it can't be combined"),
+        *(
+            (
+                ('--coverage_track_bands', bands),
+                f'{BANDS_MESSAGE}, got {bands!r}',
+            )
+            for bands in ['1,5,10', '0,5,5', '0,10,5', '0,x', '0,-1', '0,,5', 'true']
+        ),
     ],
 )
 def test_invalid_params_fail_early(run, args, message):
@@ -538,7 +590,7 @@ def test_per_sg_tasks_are_labelled_with_the_sgs_dataset(run, tmp_path):
     inject.write_text(
         'process {\n'
         "    withName: 'SORT_INDEX|ALIGN_TO_CRAM|ALIGN_SHARD|MERGE_TO_CRAM|SOMALIER_EXTRACT|VERIFYBAMID|SAMTOOLS_STATS|"
-        "PICARD_METRICS|MOSDEPTH|REGISTER_CRAM|REGISTER_CRAM_QC' {\n"
+        "PICARD_METRICS|MOSDEPTH|COVERAGE_TRACK|REGISTER_CRAM|REGISTER_CRAM_QC' {\n"
         '        beforeScript = { "echo LABEL=${task.resourceLabels.dataset}" }\n'
         '    }\n'
         '}\n',
@@ -546,9 +598,9 @@ def test_per_sg_tasks_are_labelled_with_the_sgs_dataset(run, tmp_path):
     result, _out, tasks = run('-c', str(inject), '--register', 'true')
     assert result.returncode == 0, result.stdout + result.stderr
     labelled = [t for t in tasks if t['name'] not in {'BUILD_SAMPLESHEET (standard)', 'PREFLIGHT'}]
-    # SORT_INDEX 1, ALIGN_SHARD 6, MERGE_TO_CRAM 3, ALIGN_TO_CRAM 2, then 5 each of SOMALIER_EXTRACT, the four
+    # SORT_INDEX 1, ALIGN_SHARD 6, MERGE_TO_CRAM 3, ALIGN_TO_CRAM 2, then 5 each of SOMALIER_EXTRACT, the five
     # QC processes, REGISTER_CRAM and REGISTER_CRAM_QC
-    assert len(labelled) == 47
+    assert len(labelled) == 52
     for t in labelled:
         sg_id = t['name'].split('(')[1].rstrip(')').split(':')[0]
         # beforeScript's output goes to the task log, not .command.out
@@ -572,6 +624,11 @@ def test_cram_qc_needs_its_containers_and_references(run, tmp_path):
     result, _out, tasks = run('-c', str(unset))
     assert result.returncode != 0
     assert 'CRAM QC needs --picard_container (or --cram_qc false)' in result.stdout + result.stderr
+    assert not tasks
+    unset.write_text('params.coverage_track_container = null\n')
+    result, _out, tasks = run('-c', str(unset))
+    assert result.returncode != 0
+    assert 'CRAM QC needs --coverage_track_container (or --cram_qc false)' in result.stdout + result.stderr
     assert not tasks
 
     # the references have gs:// defaults, so unset one from config and leave it off the command line

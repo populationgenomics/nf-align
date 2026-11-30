@@ -399,7 +399,7 @@ These follow from the decisions above, and are accepted for now:
 | `SAMTOOLS_STATS`                                         | 4                                       | 4 GB × attempt  | 100 / 20 GB            | `e2-standard-4`, `e2-standard-4`, `e2-standard-8`  |
 | `PICARD_METRICS` (two JVMs, 40% heap each)               | 4                                       | 12 GB × attempt | 100 / 20 GB            | `n2-standard-4`, `n2-highmem-4`, `n2-highmem-8`    |
 | `MOSDEPTH` (3 decompression threads)                     | 4                                       | 4 GB × attempt  | 100 / 20 GB            | `e2-standard-4`, `e2-standard-4`, `e2-standard-8`  |
-| `COVERAGE_TRACK`                                         | 1                                       | 4 GB × attempt  | default                | `e2-standard-2`, `e2-standard-2`, `e2-standard-4`  |
+| `COVERAGE_TRACK`                                         | 1                                       | 4 GB × attempt  | default                | `e2-standard-2`, `e2-standard-4`, `e2-standard-4`  |
 | `BUILD_SAMPLESHEET`, `REGISTER_CRAM`, `REGISTER_CRAM_QC` | 1                                       | 4 / 2 GB        | default                | `e2-standard-2`                                    |
 | `PREFLIGHT`                                              | native `exec:`, in the Nextflow process |                 |                        |                                                    |
 

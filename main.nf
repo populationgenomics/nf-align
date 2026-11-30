@@ -47,6 +47,8 @@ params {
     verifybamid_container: String?
     picard_container: String?
     mosdepth_container: String?
+    coverage_track_container: String?
+    coverage_track_bands: String?
     genome_contam_ud: String?
     genome_contam_bed: String?
     genome_contam_mu: String?
@@ -99,6 +101,7 @@ def qcToolFiles(id) {
         mosdepth_summary: 'mosdepth.summary.txt',
         mosdepth_regions: 'regions.bed.gz',
         mosdepth_quantized: 'quantized.bed.gz',
+        coverage_track: 'coverage.bw',
     ]
     suffixes.collectEntries { key, suffix -> [(key): "${id}.${suffix}".toString()] }
 }
@@ -181,6 +184,20 @@ def cramQcRefParams() {
         [intervals: type == 'genome' ? 'genome_coverage_regions' : 'exome_evaluation_regions']
 }
 
+// the coverage track's depth bands' lower edges, as strings: '0,1,5' -> ['0', '1', '5']. An empty edge stays, to fail validation
+def coverageTrackBands() {
+    params.coverage_track_bands.toString().split(',', -1).collect { edge -> edge.trim() }
+}
+
+// the band edges are numbers >= 0, strictly increasing, starting at 0, so every depth falls in exactly one band
+def validBands(edges) {
+    if (!edges || !edges.every { edge -> edge ==~ /\d+(\.\d+)?/ }) {
+        return false
+    }
+    def numbers = edges.collect { edge -> edge.toBigDecimal() }
+    numbers[0] == 0 && (0..<numbers.size() - 1).every { i -> numbers[i] < numbers[i + 1] }
+}
+
 // what the params block can't check: allowed values, and params that are needed together or not at all
 def validateParams() {
     if (!(params.sequencing_type in ['genome', 'exome'])) {
@@ -199,10 +216,14 @@ def validateParams() {
     if (params.qc_aligned && !params.cram_qc) {
         error('--qc_aligned needs CRAM QC, so it can\'t be combined with --cram_qc false')
     }
-    def qc_params = ['verifybamid_container', 'picard_container', 'mosdepth_container'] + cramQcRefParams().values()
+    def qc_params = ['verifybamid_container', 'picard_container', 'mosdepth_container', 'coverage_track_container', 'coverage_track_bands'] +
+        cramQcRefParams().values()
     def qc_missing = params.cram_qc ? qc_params.findAll { name -> !params[name] } : []
     if (qc_missing) {
         error("CRAM QC needs ${qc_missing.collect { name -> '--' + name }.join(', ')} (or --cram_qc false)")
+    }
+    if (params.cram_qc && !validBands(coverageTrackBands())) {
+        error("--coverage_track_bands must be numbers >= 0, comma-separated, strictly increasing and starting at 0, got '${params.coverage_track_bands}'")
     }
 }
 
@@ -325,6 +346,7 @@ workflow {
             channel.value([refs.ud, refs.bed, refs.mu]),
             channel.value(refs.intervals),
             params.sequencing_type,
+            coverageTrackBands().join(','),
         )
     }
 

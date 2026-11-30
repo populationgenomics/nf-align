@@ -57,7 +57,7 @@ Part B was decided during implementation and **has not been explicitly confirmed
 * **Stubs:** `BUILD_SAMPLESHEET`'s stub copies the sheet named by its `ext.stub_samplesheet`, which the stub
     tests set from a config, or else writes a sheet with only a header (nothing to align). And
     `REGISTER_ANALYSIS`'s stub (as `REGISTER_CRAM` and `REGISTER_CRAM_QC`) echoes the `--dry` command it
-    would have run.
+    would have run. `COVERAGE_TRACK`'s stub echoes the depth bands it was given.
 * **`SORT_INDEX` stages the input reference under `in/`**, next to the reads. This avoids a name
     collision with the alignment reference when the two are the same FASTA.
 * **The `test` profile caps resources at 2 CPUs / 4 GB.** The local executor would otherwise refuse
@@ -73,7 +73,7 @@ Part B was decided during implementation and **has not been explicitly confirmed
     An OOM retries on `n2-highmem-4` with 24 GB. `VERIFYBAMID` is given 12 GB on the same machine types, for
     the same reason.
 * **CRAM QC validates its own params.** With `cram_qc` on, the run fails at launch if
-    `verifybamid_container`, `picard_container`, `ref_fasta_dict`, or any of the run's sequencing type's
+    `verifybamid_container`, `picard_container`, `mosdepth_container`, `coverage_track_container`, `ref_fasta_dict`, or any of the run's sequencing type's
     contamination resources and interval list are unset. Until now `ref_fasta_dict` wasn't checked at all.
 * **QC runs even when the SG's fingerprint fails.** QC starts from the aligned CRAM, alongside
     `SOMALIER_EXTRACT`. Such an SG is reported at `somalier`, and its published QC files, like its CRAM, are
@@ -89,3 +89,12 @@ Part B was decided during implementation and **has not been explicitly confirmed
 * **Publishing routes files by name pattern** (`*.cram*` to `cramDir`, `*.markduplicates-metrics` and every QC
     tool's output to `qcDir`), not by a per-file map. A new output file in one of those processes would be
     published without being in `outputs(meta)`, so without a pre-flight check: add it to both.
+* **The primary chromosome list lives only in `bin/merge_depth_bands.awk`.** `COVERAGE_TRACK` takes the chromosome
+    sizes for `bedGraphToBigWig` from the `.fai`, for just the chromosomes left in the merged bedGraph, so the bigWig's
+    header names only the chromosomes it holds, not all 3,366 contigs, and the list isn't repeated in the module.
+* **`COVERAGE_TRACK` runs the merge as `awk -f "$(command -v merge_depth_bands.awk)"`**, not through its
+    `#!/usr/bin/awk -f` line, so it doesn't depend on where the kent tools image keeps `awk`. The script is POSIX awk,
+    and its tests run it with the local `awk` (BSD awk on macOS); the image's `awk` (mawk or gawk) isn't tested.
+* **`coverage_track_bands` is normalised before it reaches the task.** Spaces around the edges are dropped, and an
+    empty edge (`0,,5`) fails validation rather than being skipped. The bands are checked only with `cram_qc` on, as
+    nothing else reads them.

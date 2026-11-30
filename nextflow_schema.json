@@ -121,6 +121,10 @@
                 "mosdepth_container": {
                     "type": "string",
                     "description": "Image with mosdepth, for CRAM QC."
+                },
+                "coverage_track_container": {
+                    "type": "string",
+                    "description": "Image with UCSC's bedGraphToBigWig, and sort, awk and zcat, for CRAM QC's coverage track. Tagged by build date: pin it."
                 }
             }
         },
@@ -131,7 +135,7 @@
                 "cram_qc": {
                     "type": "boolean",
                     "default": true,
-                    "description": "Run VerifyBamID, samtools stats, Picard metrics and mosdepth on each newly aligned CRAM, publish them with the duplicate metrics to [exome/]cram_qc/<sg>/, and register them as one Metamist 'cram_qc' analysis. The duplicate metrics are published either way."
+                    "description": "Run VerifyBamID, samtools stats, Picard metrics and mosdepth on each newly aligned CRAM, and make a coverage track from mosdepth's windows, publish them with the duplicate metrics to [exome/]cram_qc/<sg>/, and register them as one Metamist 'cram_qc' analysis. The duplicate metrics are published either way."
                 },
                 "qc_aligned": {
                     "type": "boolean",
@@ -169,6 +173,11 @@
                 "exome_evaluation_regions": {
                     "type": "string",
                     "description": "BED of the bait and target regions for CollectHsMetrics. Converted to an interval list headed with each CRAM's own .dict."
+                },
+                "coverage_track_bands": {
+                    "type": "string",
+                    "default": "0,1,5,10,15,25,40,60,80,100,150,200,300",
+                    "description": "Lower edges of the coverage track's depth bands: numbers >= 0, comma-separated, strictly increasing and starting at 0; the top band has no upper edge. Adjacent 100 bp windows of mosdepth's merge into one segment while their mean depths stay in one band. One list for both sequencing types."
                 }
             }
         }
