@@ -2,9 +2,8 @@
  * Fail the run before any work starts if a file it would publish already exists. publishDir's
  * overwrite: false would leave such a file in place silently, and registration would then record a file this run
  * didn't write.
- * A task, not a function in main.nf, so that -resume skips it: once it has passed, Nextflow caches it, and a resumed
- * run doesn't trip over the files its own earlier attempt published. One that failed isn't cached, so it checks
- * again.
+ * main.nf doesn't call it on -resume, as a resumed run would trip over the files its own earlier attempt published.
+ * A task, not a function, so that a clash stops the run with its own message, not "Unexpected error".
  * Runs natively in the Nextflow process (exec:), so it needs no container or VM.
  */
 process PREFLIGHT {

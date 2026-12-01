@@ -449,11 +449,12 @@ def test_resume_finishes_the_sgs_that_failed(run, tmp_path):
     assert (cram_dir(out, PROJECT) / 'CPG2.cram').exists()
 
     # the sample sheet is cached, so the resumed run carries on with the same SGs, though Metamist may have changed.
-    # The pre-flight check passed in the first attempt and is cached, so CPG2's published CRAM isn't a clash, and
-    # only its failed task and the ones after it run
+    # A resumed run skips the pre-flight check, so CPG2's published CRAM isn't a clash, and only its failed task
+    # and the ones after it run
     result, _out, tasks = run('-resume', '--register', 'true')
     assert result.returncode == 0, result.stdout + result.stderr
-    assert {'BUILD_SAMPLESHEET (standard)', 'PREFLIGHT'} <= {t['name'] for t in tasks if t['status'] == 'CACHED'}
+    assert 'BUILD_SAMPLESHEET (standard)' in {t['name'] for t in tasks if t['status'] == 'CACHED'}
+    assert 'PREFLIGHT' not in {t['name'] for t in tasks}
     ran = {t['name'] for t in tasks if t['status'] == 'COMPLETED'}
     assert ran == {'SOMALIER_EXTRACT (CPG2)', 'REGISTER_CRAM (CPG2)', 'REGISTER_CRAM_QC (CPG2)'}
 
@@ -481,15 +482,19 @@ def test_existing_outputs_fail_the_run_before_any_alignment(run):
     assert not completed(tasks)
 
 
-def test_resume_checks_again_after_a_failed_pre_flight_check(run, tmp_path):
-    # a failed check isn't cached, so a resumed run still stops on a file it didn't write
+def test_resume_skips_the_pre_flight_check_after_it_failed(run, tmp_path):
+    # a resumed run never checks: the clash it stopped on is left in place by publishDir, not overwritten
     clash = Path(touch(cram_dir(tmp_path / 'results', PROJECT) / 'CPG1.cram'))
-    for args in [(), ('-resume',)]:
-        result, _out, tasks = run(*args)
-        assert result.returncode != 0
-        assert '1 output(s) already exist' in result.stdout + result.stderr
-        assert str(clash) in result.stdout + result.stderr
-        assert not completed(tasks)
+    clash.write_text('not written by this run')
+    result, _out, tasks = run()
+    assert result.returncode != 0
+    assert '1 output(s) already exist' in result.stdout + result.stderr
+    assert not completed(tasks)
+
+    result, _out, tasks = run('-resume')
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'PREFLIGHT' not in {t['name'] for t in tasks}
+    assert clash.read_text() == 'not written by this run'
 
 
 def test_reusing_an_ar_guid_fails_before_any_task(run):
@@ -508,11 +513,11 @@ def test_resume_skips_the_pre_flight_check_it_passed(run):
     result, _out, _tasks = run()
     assert result.returncode == 0, result.stdout + result.stderr
 
-    # the outputs and run records exist, but the first attempt passed the pre-flight check, which is cached, and
-    # -resume skips the run-records check
+    # the outputs and run records exist, but -resume skips both the pre-flight and run-records checks
     result, out, tasks = run('-resume')
     assert result.returncode == 0, result.stdout + result.stderr
-    assert {'BUILD_SAMPLESHEET (standard)', 'PREFLIGHT'} <= {t['name'] for t in tasks}
+    assert 'BUILD_SAMPLESHEET (standard)' in {t['name'] for t in tasks}
+    assert 'PREFLIGHT' not in {t['name'] for t in tasks}
     assert {t['status'] for t in tasks} == {'CACHED'}
     for ds, sg_ids in NEW_BY_DATASET.items():
         assert {p.name for p in cram_dir(out, ds).glob('*.cram')} == {f'{s}.cram' for s in sg_ids}
