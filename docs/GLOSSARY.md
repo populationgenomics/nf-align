@@ -156,8 +156,7 @@ published: it's written directly to its final path.
 
 **Output clash**:
 A path that this run would publish, but which already exists. It stops the run before any alignment, at
-`PREFLIGHT`. A resumed run whose pre-flight check passed doesn't check again, so its own earlier attempt's files
-are never clashes (ADR 0016).
+`PREFLIGHT`. A resumed run doesn't check, so its own earlier attempt's files are never clashes (ADR 0016).
 
 **Run records**:
 The per-run directory in the analysis dataset bucket that holds the sample sheet:
