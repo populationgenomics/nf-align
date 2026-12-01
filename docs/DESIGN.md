@@ -70,8 +70,8 @@ analysis's meta. Analysing new and old CRAMs together in one joint analysis need
 ```
 run-records check ─ --cohorts | --sgids ─ BUILD_SAMPLESHEET ─┐   (cached on -resume)
                                                              ▼
-sample sheet ─ parse rows, per-SG destinations into meta ─ PREFLIGHT (every row; ─┬─ aligned: nothing more
-                                                             skipped on -resume)  ├─ QC-only (--qc_aligned)
+sample sheet ─ parse rows, per-SG destinations into meta ─ PREFLIGHT (every row) ─┬─ aligned: nothing more
+                                                                                  ├─ QC-only (--qc_aligned)
                                                                                   └─ to align
 
    to align: ALIGN ─ publishDir: CRAM, .crai, duplicate metrics → SG's dataset bucket
@@ -133,12 +133,14 @@ up front:
   clash like any other, because the run only registers files it wrote. A QC-only SG's QC tools' files are
   checked the same way, so QC files left by an earlier, failed attempt stop the run until they're deleted.
 
-`PREFLIGHT` is a native (`exec:`) process. Its input is every sample sheet row and every URI the run would
-publish, and it holds every row back until the check has passed. It's skipped on `-resume`, like the
-run-records check: the files the earlier attempt published would all be clashes, and `publishDir` skips them
-when it republishes the cached tasks. That holds whether the earlier attempt's check passed or failed, and
-whether or not its cache survives, so a resumed run after a failed check carries on past the clash: delete
-or register the clashing files before resuming, or launch a fresh run.
+`PREFLIGHT` is a native (`exec:`) process, not a function, so that Nextflow caches it. Its input is every
+sample sheet row and every URI the run would publish, and it holds every row back until the check has passed. A resumed run whose first
+attempt passed the check takes it from the cache, so the files that attempt published aren't clashes, and
+`publishDir` skips them when it republishes the cached tasks. Nextflow reuses a cached task only if its work
+dir exists, and a native task writes nothing there (on GCS, a directory with no objects doesn't exist), so a
+passed check writes a `preflight.passed` marker listing the URIs it checked. A check that failed isn't cached, so a resumed
+run checks again. If the rows or destinations change between attempts, the check runs again and finds the
+earlier attempt's files: launch a fresh run.
 
 Two runs launched close together for the same SG can both pass the check. The second run's publish is
 then skipped silently, and it registers the first run's CRAM under its own `ar-guid`. That gap is accepted.
@@ -356,7 +358,7 @@ analyses for one CRAM.
 - **No report:** dropped SGs aren't recorded or listed. **The run still exits 0.** Seqera Platform shows the
   failed tasks, and Metamist the analyses the run registered, by `ar-guid`.
 - **Recovery is `-resume`:** the sample sheet is cached, so it carries on with the same SGs. It re-runs only
-  the failed tasks and those after them, and skips the pre-flight check, so the files the first attempt
+  the failed tasks and those after them, and the pre-flight check is cached, so the files the first attempt
   published don't stop it. A new run (a new session) is different. An SG that failed at fingerprinting or registration has a published CRAM but no analysis, and a new run's
   pre-flight check stops on it until it's registered or deleted by hand. An SG whose QC or QC registration
   failed has a registered CRAM, so a new run takes it as already aligned, and only a `--qc_aligned` run
@@ -463,11 +465,11 @@ verbatim to the dupblaster command, so quote it as you would for bash:
 ## Status and next steps
 
 **Done**, and stub-tested: everything described above. That is the multi-dataset design, fingerprinting with one `cram` analysis per CRAM, CRAM QC, `--qc_aligned`, the
-pre-flight check skipped on `-resume`, dropping the failure report and removing `--samplesheet` and `crams.csv`.
+cached pre-flight check, dropping the failure report and removing `--samplesheet` and `crams.csv`.
 `nextflow lint` is clean, and the 77 tests pass. The stub runs span two datasets and cover every input kind,
 the exome layout,
 registration paths and projects (including `accessLevel test`), injected failures, the run-records and
-pre-flight clashes, `-resume` (after success, after dropped SGs, and after a failed pre-flight check, which it skips, each
+pre-flight clashes, `-resume` (after success, after dropped SGs, and after a failed pre-flight check, each
 reusing the cached sample sheet),
 cohorts and SG ID modes, a sheet row without a dataset, per-SG resource labels,
 QC-only SGs and parameter validation.

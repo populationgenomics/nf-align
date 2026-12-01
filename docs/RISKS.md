@@ -47,14 +47,13 @@ documentation.
       registered, so a new run trips the pre-flight check on them until they're registered or deleted by hand.
     - **Fingerprint failures:** likewise, the CRAM is published but not registered, so the next run trips the
       pre-flight check on it.
-    - **`-resume`** is the way to recover: it skips the pre-flight check, so the earlier attempt's
+    - **`-resume`** is the way to recover: a passed pre-flight check is cached, so the earlier attempt's
       outputs aren't clashes, and `publishDir` skips them. Failed tasks, including registrations,
       run again. The cached sample sheet is reused, so SGs registered by the earlier attempt are republished
       from cache and not registered again. If the sheet's inputs change between attempts (cohorts, SG IDs,
-      `aligned_ref_fasta`), it's rebuilt from Metamist, and nothing checks the new sheet's outputs.
-    - **`-resume` after a failed pre-flight check doesn't stop on the clash.** The check is skipped, so the
-      clashing file is left in place by `publishDir` and registered as this run's. Clear the clashes (or launch
-      a fresh run) rather than resuming one that failed its check.
+      `aligned_ref_fasta`), it's rebuilt from Metamist, and the pre-flight check runs again and fails. The cache lives
+      in the work dir, so cleaning the work dir (or resuming from a different one) brings the check back, and
+      it then fails on the earlier attempt's files.
 
 ## Tools
 
