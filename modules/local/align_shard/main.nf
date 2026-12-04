@@ -14,7 +14,8 @@ process ALIGN_SHARD {
     eval "\$(threads.sh ${task.cpus})"
     mkdir -p tmp
     align_stream.sh ${meta.kind} '${shard}' ${fasta} ${meta.id} \$BWA_THREADS \$READ_THREADS ${reads} \\
-      | samtools sort -n -@\$SORT_THREADS -T tmp/sort -o ${meta.id}.${unit}.bam
+      | samtools sort -n -@\$SORT_THREADS -T tmp/sort -o ${meta.id}.${unit}.bam \\
+      || pipe_status.sh "\${PIPESTATUS[@]}"
     check_alignments.sh ${meta.id}.${unit}.bam
     """
 

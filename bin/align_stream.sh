@@ -37,7 +37,7 @@ case $kind in
     # passed as arguments, bazam rejects them and exits before reading anything
     # interleaved pairs on stdin (-p -); pipefail catches a failure on either side
     JAVA_OPTS="-Xmx16g -Dsamjdk.reference_fasta=$3" bazam -n"$read_threads" -bam "$1" ${shard:+-s "$shard"} \
-      | "${bwa[@]}" -p "$index" -
+      | "${bwa[@]}" -p "$index" - || pipe_status.sh "${PIPESTATUS[@]}"
     ;;
   *)
     echo "align_stream.sh: unknown input kind '$kind'" >&2

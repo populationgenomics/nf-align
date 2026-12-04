@@ -67,6 +67,17 @@ documentation.
 * **bwa-mem3 needs AVX2.** On a CPU without it, it exits with code 2. N1 machines may not have AVX2,
     which is why the align processes use N2 machine types. If you change their machine family, check
     that it has AVX2.
+* **An OOM kill in a pipe shows up as the next tool's failure.** ✅ (bash, local) Under `pipefail`, a pipe whose
+    first stage is killed (137) and whose second fails on the truncated stream (1) exits 1, so the OOM retry
+    never fired. Every align pipe now ends in `|| pipe_status.sh "${PIPESTATUS[@]}"`; any new pipe in a task
+    script needs it too. How dupblaster and `samtools sort` exit on a truncated stream wasn't run here. A JVM out
+    of heap exits 1 and isn't covered: Picard's heap grows with the task's memory, but nothing retries it.
+* **A retry after Spot preemption lands on a bigger VM.** Batch's own retries (`maxSpotAttempts`) keep the VM
+    size. Nextflow's retry on exit 50001–50004 or 50006 is a new attempt, and memory and machine type go by attempt. Raise
+    `maxSpotAttempts` if preempted SGs often reach it.
+* **The pre-flight check lists folders, and wasn't run against GCS.** ✅ locally (stub runs). It makes one listing
+    per dataset `cram/` and one per SG's `cram_qc/<sg>/`, in turn, so a 5,000-SG run makes about 5,000 calls where
+    it made about 100,000. A dataset's `cram/` listing grows with every CRAM it holds.
 * **An OOM-killed aligner can leave a valid but empty BAM** that exits 0 when its exit status is lost
     (no `pipefail`, or a background producer whose status nobody collects). This design uses `pipefail`,
     pipes bazam into bwa-mem3, and runs `check_alignments.sh`. FASTQ.ora is the one FIFO path: each

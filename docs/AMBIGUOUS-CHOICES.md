@@ -83,9 +83,11 @@ Part B was decided during implementation and **has not been explicitly confirmed
 * **An aligned row with an empty `cram_qc` is QC'd** with `--qc_aligned`. An empty column and a missing one
     look the same, but the builder always writes the column, and there's no other way to give a sheet.
 * **Param defaults stay in `nextflow.config`; `main.nf` declares only their types.** `conf/base.config`
-    reads several params (containers, `arGuid`, `dataset`) while the config is parsed, before `main.nf`'s
-    `params {}` block exists, so the defaults can't move into the script. Each param is therefore named in
-    both files.
+    reads several params (containers, `arGuid`, `dataset`). It now reads them in closures, when a task is made,
+    so a `-c` config or a profile can set them, but the config is still parsed before `main.nf`'s `params {}`
+    block exists, and the defaults weren't moved into the script. Each param is therefore named in both files.
+* **A retry after a lost VM shares the OOM retries**, and so their bigger VMs: two per task, whatever the cause.
+    Keeping the VM size would need the directives to know why the last attempt failed.
 * **`BUILD_SAMPLESHEET` fills in `aligned_ref_fasta`**, so every `aligned` row has a `reads_ref`, and `main.nf`
     never guesses an aligned CRAM's reference.
 * **Publishing routes files by name pattern** (`*.cram*` to `cramDir`, `*.markduplicates-metrics` and every QC

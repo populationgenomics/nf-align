@@ -38,7 +38,8 @@ doesn't matter: a cohort in `alpha` that holds an SG from `beta` sends that SG's
 | `aligned_ref_fasta`                                      | the reference of an already-aligned CRAM whose analysis doesn't record one: the DRAGEN-masked FASTA the CRAMs made before nf-align used. `BUILD_SAMPLESHEET` writes it into such a CRAM's row. Its `.fai` must sit beside it, and, for QC-only SGs, its `<name>.dict` |
 | `align_container`, `cpg_container`, `somalier_container` | the images, with defaults in `nextflow.config`. The run fails at launch if any is unset, in every profile                                                                                                                                                             |
 
-The defaults are in `nextflow.config`, which `conf/base.config` reads. `main.nf`'s `params {}` block declares
+The defaults are in `nextflow.config`. `conf/base.config` reads params only inside closures, when a task is made,
+so a param set in a later config file (`-c`) or a profile reaches the containers and labels too. `main.nf`'s `params {}` block declares
 each one's type, so Nextflow converts command-line values (`--cram_qc false` is a Boolean, not the string
 `'false'`) and fails the run at launch if a param that isn't optional has no value or the wrong type.
 `validateParams()` checks only what the types can't: allowed values, and params needed together.
@@ -128,7 +129,8 @@ up front:
   This guards against an `arGuid` reused by hand while testing. It's skipped
   on `-resume`.
 - **Outputs** (`PREFLIGHT`): before anything is aligned, every CRAM, `.crai`, `.somalier` and QC metrics URI
-  that the run would publish is checked in its SG's dataset bucket. If any exist, the run fails and lists them all. `aligned` rows
+  that the run would publish is checked in its SG's dataset bucket. Each destination folder is listed once (one
+  `cram/` per dataset, one `cram_qc/<sg>/` per SG), not looked up file by file. If any exist, the run fails and lists them all. `aligned` rows
   are not checked: they publish nothing, and an existing CRAM is the expected state. An unregistered CRAM is a
   clash like any other, because the run only registers files it wrote. A QC-only SG's QC tools' files are
   checked the same way, so QC files left by an earlier, failed attempt stop the run until they're deleted.
@@ -175,7 +177,9 @@ the run.
   | 8 (merge, `--no-aligner`) | – | 4 | 3 | 7 |
 
 - **Guards:** every script runs under `set -euo pipefail`. `check_alignments.sh` runs `samtools quickcheck`
-  and requires at least one record, on every shard BAM and every final CRAM.
+  and requires at least one record, on every shard BAM and every final CRAM. Every align pipe ends in
+  `|| pipe_status.sh "${PIPESTATUS[@]}"`, so a stage killed for memory (137) is the task's exit status, not the
+  failure of the tool after it (see Failures).
 - **Reference:** `ref_fasta` is staged with its `.fai`, bwa-mem3 index, `.alt` and alt-annotated `.dict`
   side by side, so the FASTA's own name is the index prefix and the `@SQ` lines keep their `AH` tags.
   Swapping the `.alt` or `.dict`, or dropping `alt` from `ref_suffixes` in `main.nf`, changes how reads are
@@ -351,9 +355,15 @@ analyses for one CRAM.
 ### 8. Failures
 
 - **Per-SG tasks:** an exit code of 137 or 140 (OOM) is retried twice, with memory scaled by the attempt
-  number. Any other failure is **ignored**: that SG is dropped and the rest carry on.
+  number. Any other failure of the task's own is **ignored**: that SG is dropped and the rest carry on.
+- **OOM in a pipe:** under `pipefail` a pipe's status is its rightmost failure, so a killed bwa-mem3 would be
+  hidden by dupblaster or `samtools sort` failing on the truncated stream. `bin/pipe_status.sh` exits 137 or 140
+  if any stage did. A JVM that runs out of heap (Picard, bazam) exits 1, and isn't retried.
 - **Registration** is retried once and then ignored.
-- **Spot preemption** is retried by `google.batch.maxSpotAttempts = 3`.
+- **Spot preemption** is retried by Google Batch itself, `google.batch.maxSpotAttempts = 3` times, on the same VM
+  size. If those run out, the task fails with Batch's exit code 50001, and is retried like an OOM: up to twice,
+  each on the next VM size, with three more Batch attempts. Batch's other VM faults (50002–50004, 50006) are
+  retried the same way. `BUILD_SAMPLESHEET` retries on these codes too.
 - **`BUILD_SAMPLESHEET`**, **`PREFLIGHT`** and the run-records check fail the whole run.
 - **No report:** dropped SGs aren't recorded or listed. **The run still exits 0.** Seqera Platform shows the
   failed tasks, and Metamist the analyses the run registered, by `ar-guid`.
@@ -428,6 +438,7 @@ bin/align_stream.sh           per-kind input -> bwa-mem3 BAM stream
 bin/dedup_to_cram.sh          dupblaster -> sort -> CRAM 3.0 + metrics
 bin/threads.sh                CPU split between the tools in a pipe
 bin/check_alignments.sh       quickcheck + at least one record
+bin/pipe_status.sh            a failed pipe's exit status, with an OOM kill (137/140) kept visible
 bin/merge_depth_bands.awk     mosdepth 100 bp windows -> coverage track bedGraph, merged by depth band
 test/                         pytest: sample sheet and depth-band merge unit tests, stub runs of main.nf
 ```
@@ -466,7 +477,7 @@ verbatim to the dupblaster command, so quote it as you would for bash:
 
 **Done**, and stub-tested: everything described above. That is the multi-dataset design, fingerprinting with one `cram` analysis per CRAM, CRAM QC, `--qc_aligned`, the
 cached pre-flight check, dropping the failure report and removing `--samplesheet` and `crams.csv`.
-`nextflow lint` is clean, and the 77 tests pass. The stub runs span two datasets and cover every input kind,
+`nextflow lint` is clean, and the 85 tests pass. The stub runs span two datasets and cover every input kind,
 the exome layout,
 registration paths and projects (including `accessLevel test`), injected failures, the run-records and
 pre-flight clashes, `-resume` (after success, after dropped SGs, and after a failed pre-flight check, each

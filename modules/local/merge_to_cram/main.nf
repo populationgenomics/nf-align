@@ -15,7 +15,8 @@ process MERGE_TO_CRAM {
     """
     eval "\$(threads.sh ${task.cpus} --no-aligner)"
     samtools merge -n -u -@\$READ_THREADS - ${bams} \\
-      | dedup_to_cram.sh ${meta.id} ${fasta} \$SORT_THREADS \$WRITE_THREADS ${dupblaster_args}
+      | dedup_to_cram.sh ${meta.id} ${fasta} \$SORT_THREADS \$WRITE_THREADS ${dupblaster_args} \\
+      || pipe_status.sh "\${PIPESTATUS[@]}"
     """
 
     stub:

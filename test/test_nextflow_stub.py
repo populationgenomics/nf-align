@@ -607,6 +607,23 @@ def test_per_sg_tasks_are_labelled_with_the_sgs_dataset(run, tmp_path):
         assert f'LABEL={DATASET[sg_id]}' in (task_dir(tasks, tmp_path, t['name']) / '.command.log').read_text()
 
 
+def test_params_set_in_a_config_file_reach_the_containers_and_labels(run, tmp_path):
+    # conf/base.config reads params lazily: read while the config is parsed, a param from a later config file
+    # (or the test profile's arGuid) would be missed, leaving the default image and a null label
+    inject = tmp_path / 'image.config'
+    inject.write_text(
+        "params.somalier_container = 'from-config'\n"
+        'process {\n'
+        '    withName: \'SOMALIER_EXTRACT\' { beforeScript = { "echo IMAGE=${task.container}" } }\n'
+        "    withName: 'BUILD_SAMPLESHEET' { beforeScript = { \"echo GUID=${task.resourceLabels['ar-guid']}\" } }\n"
+        '}\n',
+    )
+    result, _out, tasks = run('-c', str(inject))
+    assert result.returncode == 0, result.stdout + result.stderr
+    assert 'IMAGE=from-config' in (task_dir(tasks, tmp_path, 'SOMALIER_EXTRACT (CPG1)') / '.command.log').read_text()
+    assert 'GUID=local-test' in (task_dir(tasks, tmp_path, 'BUILD_SAMPLESHEET') / '.command.log').read_text()
+
+
 def test_workflow_needs_every_container(run, tmp_path):
     # the test profile sets placeholder containers, and an empty value can't be passed on the command line
     unset = tmp_path / 'no_cpg_container.config'

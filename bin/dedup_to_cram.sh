@@ -10,7 +10,8 @@ shift 4
 mkdir -p tmp
 dupblaster --metrics-prefix metrics --tmp-dir tmp "$@" \
   | samtools sort -u -@"$sort_threads" -T tmp/sort \
-  | samtools view --write-index -@"$write_threads" -T "$fasta" -O cram,version=3.0 -o "$id.cram" -
+  | samtools view --write-index -@"$write_threads" -T "$fasta" -O cram,version=3.0 -o "$id.cram" - \
+  || pipe_status.sh "${PIPESTATUS[@]}"
 
 check_alignments.sh "$id.cram" "$fasta"
 mv metrics.duplicate-metrics.tsv "$id.markduplicates-metrics"

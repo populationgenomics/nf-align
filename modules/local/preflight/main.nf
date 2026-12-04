@@ -15,7 +15,13 @@ process PREFLIGHT {
     val rows
 
     exec:
-    def existing = outputs.findAll { uri -> file(uri).exists() }
+    // one listing per destination folder, not one lookup per file: a cohort publishes ~20 files per SG
+    def existing = outputs
+        .groupBy { uri -> uri.substring(0, uri.lastIndexOf('/')) }
+        .collectMany { dir, uris ->
+            def present = (file(dir).listFiles() ?: []).collect { path -> path.name }.toSet()
+            uris.findAll { uri -> uri.substring(uri.lastIndexOf('/') + 1) in present }
+        }
     if (existing) {
         def message = "${existing.size()} output(s) already exist, and are probably not registered in Metamist. " +
             "Register or delete them, then rerun:\n  ${existing.join('\n  ')}"

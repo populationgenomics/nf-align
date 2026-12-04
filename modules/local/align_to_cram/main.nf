@@ -15,7 +15,8 @@ process ALIGN_TO_CRAM {
     """
     eval "\$(threads.sh ${task.cpus})"
     align_stream.sh ${meta.kind} '${shard}' ${fasta} ${meta.id} \$BWA_THREADS \$READ_THREADS ${reads} \\
-      | dedup_to_cram.sh ${meta.id} ${fasta} \$SORT_THREADS \$WRITE_THREADS ${dupblaster_args}
+      | dedup_to_cram.sh ${meta.id} ${fasta} \$SORT_THREADS \$WRITE_THREADS ${dupblaster_args} \\
+      || pipe_status.sh "\${PIPESTATUS[@]}"
     """
 
     stub:
