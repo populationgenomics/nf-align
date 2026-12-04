@@ -356,7 +356,7 @@ workflow {
         def registered = REGISTER_CRAM(
             fingerprinted.map { meta, _somalier ->
                 def files = cramFiles(meta)
-                [meta, files.cram, files.subMap('index', 'somalier'), [sequencing_type: params.sequencing_type, 'ar-guid': params.arGuid, ref_fasta: meta.ref]]
+                [meta, files.cram, files.subMap('index', 'somalier'), [sequencing_type: params.sequencing_type, sequencing_technology: params.sequencing_technology, 'ar-guid': params.arGuid, ref_fasta: meta.ref]]
             },
             'cram',
             params.register_wait_minutes,
@@ -371,7 +371,7 @@ workflow {
                 .join(has_cram_analysis.map { meta -> [meta.id, true] })
                 .map { _id, meta, _registered ->
                     def files = qcFiles(meta) + (meta.qcOnly ? existingDuplicateMetrics(meta) : [:]) + cramQcSomalier(meta)
-                    [meta, meta.cram, files, [sequencing_type: params.sequencing_type, 'ar-guid': params.arGuid]]
+                    [meta, meta.cram, files, [sequencing_technology: params.sequencing_technology, sequencing_type: params.sequencing_type, 'ar-guid': params.arGuid]]
                 },
             'cram_qc',
             params.register_wait_minutes,
