@@ -16,15 +16,17 @@ include { CRAM_QC } from './subworkflows/local/cram_qc'
 /*
  * Types only: the defaults are in nextflow.config, which conf/base.config reads before this script is parsed.
  * Nextflow converts command-line values to these types (`--cram_qc false` is a Boolean), and fails the run if a
- * param without `?` has no value.
+ * param without `?` has no value. The ID lists are Objects, read by idList(): a comma-separated String on the command
+ * line, or a list from a params file (YAML or JSON) or config file. Typed String, a list would become the String
+ * '[a, b]'; typed List<String>, a command-line value would be refused.
  */
 params {
     dataset: String
     sequencing_type: String
     accessLevel: String
     arGuid: String
-    cohorts: String? // or a list, from a config file
-    sgids: String?   // or a list, from a config file
+    cohorts: Object? // a String, or a list (idList())
+    sgids: Object?   // a String, or a list (idList())
     output_root: String?
 
     register: Boolean
@@ -171,9 +173,11 @@ def uriOf(path) {
     path.scheme == 'file' ? path.toString() : path.toUriString()
 }
 
-// a list from config, or a comma/space separated string from the command line
+// a list from a params or config file, or a comma/space separated string from the command line. Each ID is trimmed,
+// so a stray space in a list item can't make it miss
 def idList(param) {
-    (param instanceof List) ? param : param.toString().tokenize(', ')
+    def ids = (param instanceof List) ? param : param.toString().tokenize(', ')
+    ids.collect { id -> id.toString().trim() }.findAll { id -> id }
 }
 
 // the param names of the references CRAM QC reads, for the run's sequencing type: VerifyBamID's contamination
@@ -305,8 +309,8 @@ workflow {
     // and one of the two lists is empty. A resumed run takes the sheet from the cache, not from Metamist, which
     // would by now see the SGs its first attempt registered as aligned. So it carries on with the same SGs, and
     // the cached pre-flight check lets its own published files through
-    def cohorts = params.cohorts ? idList(params.cohorts) : []
-    def sgids = params.sgids ? idList(params.sgids) : []
+    def cohorts = params.cohorts ? idList(params.cohorts).unique() : []
+    def sgids = params.sgids ? idList(params.sgids).unique() : []
     def sheet = BUILD_SAMPLESHEET(params.accessLevel, params.sequencing_type, cohorts, sgids, params.aligned_ref_fasta, runDir())
 
     // hold every row until the whole sheet has passed the pre-flight check, so a clash fails the run before any
