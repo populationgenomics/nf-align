@@ -218,7 +218,7 @@ def test_cram_qc_is_registered_as_one_analysis_of_the_cram(run, tmp_path):
         secondary = ' '.join(f'{key}={folder / name}' for key, name in qc_files(sg_id).items())
         assert f'--output {cram} --type cram_qc --secondary {secondary} somalier={cram}.somalier --sgs' in command
         assert f'--project {ds} --' in command
-        assert command.rstrip().endswith(f'--sgs {sg_id} --meta sequencing_type=genome ar-guid=local-test')
+        assert command.rstrip().endswith(f'--sgs {sg_id} --meta sequencing_technology=short_read sequencing_type=genome ar-guid=local-test')
 
 
 def test_cram_qc_reads_the_alignment_reference_and_the_sequencing_types_resources(run, tmp_path):
