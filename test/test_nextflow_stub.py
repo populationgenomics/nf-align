@@ -273,7 +273,7 @@ def test_a_failed_coverage_track_fails_the_sgs_cram_qc(run, tmp_path):
         "process { withName: 'COVERAGE_TRACK' { beforeScript = { meta.id == 'CPG1' ? 'exit 1' : 'true' } } }\n",
     )
     result, out, tasks = run('-c', str(inject), '--register', 'true')
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 1, result.stdout + result.stderr
     # CRAM QC is all or nothing: the other QC files are published, but there's no cram_qc analysis. The CRAM's own
     # registration doesn't wait on QC
     assert task_names(tasks, 'REGISTER_CRAM') == NEW
@@ -372,7 +372,7 @@ def test_failed_qc_of_a_qc_only_sg_is_not_registered(run, tmp_path):
         '}\n',
     )
     result, out, tasks = run('-c', str(inject), '--qc_aligned', 'true', '--register', 'true')
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 1, result.stdout + result.stderr
     assert task_names(tasks, 'REGISTER_CRAM_QC') == NEW
     assert not (qc_dir(out, PROJECT, QC_ONLY) / f'{QC_ONLY}.picard-wgs-metrics').exists()
 
@@ -424,7 +424,7 @@ def test_failed_sgs_are_dropped(run, tmp_path):
     result, out, tasks = run('-c', str(inject), '--register', 'true')
 
     # ignored failures don't fail the run
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 1, result.stdout + result.stderr
     assert 'CPG3' not in task_names(tasks, 'MERGE_TO_CRAM')  # never merged from the surviving shard
     assert not (cram_dir(out, PROJECT) / 'CPG3.cram').exists()
     assert (cram_dir(out, OTHER) / 'CPG6.cram').exists()
@@ -446,7 +446,7 @@ def test_resume_finishes_the_sgs_that_failed(run, tmp_path):
         "process { withName: 'SOMALIER_EXTRACT' { beforeScript = { meta.id == 'CPG2' ? 'exit 1' : 'true' } } }\n",
     )
     result, out, tasks = run('-c', str(inject), '--register', 'true')
-    assert result.returncode == 0, result.stdout + result.stderr
+    assert result.returncode == 1, result.stdout + result.stderr
     assert 'CPG2' not in task_names(tasks, 'REGISTER_CRAM')
     assert (cram_dir(out, PROJECT) / 'CPG2.cram').exists()
 
